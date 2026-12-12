@@ -293,6 +293,14 @@ For a replaced DSP renderer the size query keeps the service's work-buffer contr
 - **Found on:** [Taiko no Tatsujin: Rhythm Festival](../../dm/games/01006B0016AD6000/README.md#audio).
 - **Check:** `t_audio_stats` replays the two 320-frame blocks through 240-frame callbacks and returns each released descriptor one callback later. It checks for zero underruns, ordered PCM and an exact played-sample count. The Bluetooth, staging-limit and callback-I/O checks cover the existing paths.
 
+### AudioOut release events arrive late under CPU load
+
+- **Symptom:** the device has returned a PCM descriptor but the guest audio thread is still waiting for its release event. Delays grow under CPU load even when the event handler and refill each take only microseconds.
+- **Cause:** `event_notify` relied on the creating thread's QoS when `DM_QOS_MAP` was off. A new pthread started at default QoS even from an interactive thread. The notifier then ran below the priority of the guest thread it had to wake.
+- **Fix:** the release notifier requests user-interactive QoS once on its own thread, independently of the optional guest priority mapping. The callback still only posts a semaphore. The OS can cap the whole process below the requested class.
+- **Found on:** [Taiko no Tatsujin: Rhythm Festival](../../dm/games/01006B0016AD6000/README.md#audio).
+- **Check:** `t_audio_stats` reads the live notifier's requested class after a release handoff. The game note records measured wake and refill times under contention.
+
 ### The Mac's default I/O buffer
 
 - **Symptom:** clicks and dropouts on the Mac, heard as clipping; the log's `audio #N device callbacks` lines show hundreds of underruns per 2000 callbacks. Closing an output can also log `[RED] audio device buffer: ... (status 560947818)` (`!obj`).

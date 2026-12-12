@@ -247,6 +247,12 @@ int main(void) {
     CHECK(render(out, 2000, 1), "PCM and release order at first statistics boundary");
     CHECK(!atomic_load(&callback_io), "callback never enters stdio or its stream lock");
     if (atomic_load(&callback_io)) { h_au_Close(out); return 1; } // old code fails here, without waiting for a helper that never logs
+    // The release above ensures the notifier has applied its policy. Check its requested class,
+    // which remains observable even when a launch policy limits the effective priority.
+    qos_class_t qos = QOS_CLASS_UNSPECIFIED;
+    int relative_priority = 0;
+    CHECK(!pthread_get_qos_class_np(ao(out)->notify_th, &qos, &relative_priority) && qos == QOS_CLASS_USER_INTERACTIVE,
+          "the release notifier requests interactive QoS even with guest priority mapping off");
     pthread_t logger; CHECK(!pthread_create(&logger, NULL, drain_stats, NULL), "run the watchdog's actual statistics drain");
     CHECK(wait_for(report_entered), "hold the diagnostic writer outside the callback");
     CHECK(render(out, 6000, 1), "a blocked diagnostic writer never stops PCM or guest release events");
