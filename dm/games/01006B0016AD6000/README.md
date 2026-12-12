@@ -26,9 +26,13 @@ Samples count Metal presentation timestamps for a 1920 × 1080 game image in a 2
 
 The song's stereo `AudioOut` (#2) opens at `main+0x17d9718`. The worker at `main+0x17d9000` submits two 320-frame buffers, waits for the release event at `main+0x17d91d0`, then takes and refills the released descriptors at `main+0x17d9238`. At 48 kHz, the Mac requests 240 frames at a time. The original run logged 394 underruns and 1,188.5 ms of zero padding across 30,000 callbacks. Of those, 300 underruns and 993.4 ms fell in callbacks 16,001–26,000.
 
+In the contention trace, one release waited 16.05 ms for the host notifier. Signaling took 0.009 ms and the game reclaimed and refilled the buffer within 0.04 ms. The host kept partial descriptors one callback longer than necessary at the nominal 5 ms device cadence. Returning them as soon as the remaining PCM is copied gives the producer another callback to refill. [AudioOut refill deadlines](../../../docs/reference/audio.md#audioout-refill-misses-its-deadline-at-the-nominal-device-cadence)
+
+In a matched pair of song runs, nine seconds of CPU contention with the host process deprioritized raised underruns in the affected 2,000 callbacks. The tail copy reduced them from 232 to 8 and zero padding from 1,055 to 35 ms in that pair. The other 8,000 callbacks in each run logged zero underruns.
+
 The separate six-channel output (#0) was already playing silence when first-frame shader preparation parked guest clock readers. In one startup trace all 20 underruns (48.7 ms) occurred during the 100.7 ms clock hold after 46 blocks. The first nonzero PCM was in block 332 (zero-based). With background preparation the same boot logged zero underruns. Keep normal shader preparation enabled.
 
 ## Open
 
-- The song can underrun during playback.
+- Forced background priority under CPU contention can still exhaust the audio queue. We should leave the OS policy and queue capacity alone. More buffering would add latency to rhythm play.
 - Rhythm input-to-audio timing, DLC playback, online play and iOS runtime remain unverified. The final Mac app and iOS IPA builds were skipped.
